@@ -277,6 +277,37 @@ class PosController extends Controller
             ['label' => 'PM', 'count' => Order::where('status', 'Completed')->whereDate('created_at', $today)->whereTime('created_at', '>=', '12:00:00')->count()],
         ];
 
-        return view('pos.dashboard', compact('pendingCount', 'finishedCount', 'totalToday', 'totalMonth', 'dailyChart', 'weeklyChart', 'todayChart'));
+        // --- Global Top Items (Optional fallback if needed) ---
+        $topItems = OrderItem::select('item_name', DB::raw('SUM(quantity) as total_qty'))
+            ->groupBy('item_name')
+            ->orderBy('total_qty', 'DESC')
+            ->limit(5)
+            ->get();
+
+        // --- NEW: Grouped Items by Completion Date for the Interactive Calendar ---
+        $itemsByDate = OrderItem::join('orders', 'order_items.order_id', '=', 'orders.id')
+            ->where('orders.status', 'Completed')
+            ->whereNotNull('orders.completion_time')
+            ->select(
+                DB::raw('DATE(orders.completion_time) as order_date'),
+                'order_items.item_name',
+                DB::raw('SUM(order_items.quantity) as total_qty')
+            )
+            ->groupBy('order_date', 'order_items.item_name')
+            ->get()
+            ->groupBy('order_date');
+        // ------------------------------------------------------------------------
+
+        return view('pos.dashboard', compact(
+            'pendingCount', 
+            'finishedCount', 
+            'totalToday', 
+            'totalMonth', 
+            'dailyChart', 
+            'weeklyChart', 
+            'todayChart',
+            'topItems',
+            'itemsByDate' // Added here so the calendar lookup script can access it
+        ));
     }
 }
