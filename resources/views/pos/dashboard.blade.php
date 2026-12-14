@@ -272,7 +272,13 @@
             }
 
             // Days of the month
-            const todayStr = new Date().toISOString().split('T')[0];
+            const today = new Date();
+
+            const todayStr =
+                today.getFullYear() + '-' +
+                String(today.getMonth() + 1).padStart(2, '0') + '-' +
+                String(today.getDate()).padStart(2, '0');
+                
             let firstValidDateKey = null;
 
             for (let day = 1; day <= totalDays; day++) {
@@ -308,6 +314,10 @@
             selectDate(defaultKey, itemsByDateData[defaultKey] || []);
         }
 
+        function changeMonth(offset) {
+            currentDate.setMonth(currentDate.getMonth() + offset);
+            renderCalendar();
+        }
         
         function getItemsForPeriod(dateKey) {
             const [year, month, day] = dateKey.split('-').map(Number);
@@ -454,6 +464,9 @@
         }
 
         // Initialize calendar on load
+        document.addEventListener('DOMContentLoaded', function () {
+            renderCalendar();
+        });
         
         document.querySelectorAll('.top-period-btn').forEach(btn => {
             btn.addEventListener('click', function() {
@@ -487,6 +500,7 @@
                 renderTopItems();
             });
         });
+        
 
     </script>
 </body>
