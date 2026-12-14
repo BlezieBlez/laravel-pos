@@ -80,13 +80,28 @@
                 <!-- Left: Top 5 Most-Ordered Menu Items for Selected Date -->
                 <div class="bg-[#e0dede] rounded-xl p-5 shadow-lg border border-slate-400 flex flex-col justify-between">
                     <div>
-                        <div class="flex items-center justify-between mb-4 border-b border-slate-300 pb-2">
+                        <div class="flex flex-wrap items-center justify-between gap-3 mb-4 border-b border-slate-300 pb-2">
                             <h2 class="font-extrabold text-slate-800 text-sm flex items-center gap-2">
-                                <i class="fa-solid fa-boxes-stacked text-purple-700"></i> Top 5 Items (<span id="top-date-label">Today</span>)
+                                <i class="fa-solid fa-boxes-stacked text-purple-700"></i>
+                                Top 5 Items (<span id="top-date-label">Today</span>)
                             </h2>
-                            <span class="text-[10px] font-black bg-purple-100 text-purple-800 border border-purple-300 px-2.5 py-1 rounded-md">
-                                Filtered by Date
-                            </span>
+
+                            <div class="flex gap-1">
+                                <button type="button" data-top-period="daily"
+                                    class="top-period-btn px-3 py-1.5 text-xs rounded-md bg-purple-200 text-purple-900 font-bold border border-purple-300">
+                                    Daily
+                                </button>
+
+                                <button type="button" data-top-period="weekly"
+                                    class="top-period-btn px-3 py-1.5 text-xs rounded-md bg-purple-100 text-purple-800 font-bold border border-purple-300">
+                                    Weekly
+                                </button>
+
+                                <button type="button" data-top-period="monthly"
+                                    class="top-period-btn px-3 py-1.5 text-xs rounded-md bg-purple-100 text-purple-800 font-bold border border-purple-300">
+                                    Monthly
+                                </button>
+                            </div>
                         </div>
 
                         <div class="overflow-x-auto">
@@ -232,7 +247,8 @@
 
         // Interactive Calendar & Top 5 Lookup Script with Month Navigation
         const itemsByDateData = @json($itemsByDate ?? []);
-        
+        let selectedDateKey = null;
+        let selectedTopPeriod = 'daily';
         let currentDate = new Date(); // Tracks the currently viewed month/year in the calendar
 
         function renderCalendar() {
@@ -292,39 +308,125 @@
             selectDate(defaultKey, itemsByDateData[defaultKey] || []);
         }
 
-        function changeMonth(direction) {
-            currentDate.setMonth(currentDate.getMonth() + direction);
-            renderCalendar();
+        
+        function getItemsForPeriod(dateKey) {
+            const [year, month, day] = dateKey.split('-').map(Number);
+
+            let startDate = new Date(year, month - 1, day);
+            let endDate = new Date(year, month - 1, day);
+
+            // Determine selected period
+            if (selectedTopPeriod === 'weekly') {
+                const dayOfWeek = startDate.getDay();
+
+                // Monday is the first day of the week
+                const difference = (dayOfWeek + 6) % 7;
+
+                startDate.setDate(startDate.getDate() - difference);
+
+                endDate = new Date(startDate);
+                endDate.setDate(startDate.getDate() + 6);
+
+            } else if (selectedTopPeriod === 'monthly') {
+                startDate = new Date(year, month - 1, 1);
+                endDate = new Date(year, month, 0);
+            }
+
+            // Combine quantities from all dates in the selected period
+            const aggregatedItems = {};
+
+            Object.entries(itemsByDateData).forEach(([date, items]) => {
+                const [y, m, d] = date.split('-').map(Number);
+                const itemDate = new Date(y, m - 1, d);
+
+                if (itemDate >= startDate && itemDate <= endDate) {
+                    items.forEach(item => {
+                        const name = item.item_name;
+
+                        if (!aggregatedItems[name]) {
+                            aggregatedItems[name] = {
+                                item_name: name,
+                                total_qty: 0
+                            };
+                        }
+
+                        aggregatedItems[name].total_qty += parseInt(item.total_qty) || 0;
+                    });
+                }
+            });
+
+            return {
+                items: Object.values(aggregatedItems),
+                startDate,
+                endDate
+            };
         }
 
-        function selectDate(dateKey, items) {
-            document.getElementById('selected-date-title').textContent = dateKey;
-            document.getElementById('top-date-label').textContent = dateKey;
-            
+        function formatLocalDate(date) {
+            const year = date.getFullYear();
+            const month = String(date.getMonth() + 1).padStart(2, '0');
+            const day = String(date.getDate()).padStart(2, '0');
+
+            return `${year}-${month}-${day}`;
+        }
+
+        function renderTopItems() {
+            if (!selectedDateKey) return;
+
+            const result = getItemsForPeriod(selectedDateKey);
+            const items = result.items;
+
             const tbody = document.getElementById('top-items-tbody');
             tbody.innerHTML = '';
 
+            // Update period label
+            if (selectedTopPeriod === 'daily') {
+                document.getElementById('top-date-label').textContent = selectedDateKey;
+
+            } else if (selectedTopPeriod === 'weekly') {
+                document.getElementById('top-date-label').textContent =
+                    `${formatLocalDate(result.startDate)} - ${formatLocalDate(result.endDate)}`;
+
+            } else {
+                document.getElementById('top-date-label').textContent =
+                    result.startDate.toLocaleDateString('en-US', {
+                        month: 'long',
+                        year: 'numeric'
+                    });
+            }
+
             let totalQty = 0;
 
-            if (!items || items.length === 0) {
-                tbody.innerHTML = `<tr><td colspan="2" class="py-4 text-center text-slate-500 font-medium">No order items recorded for this date.</td></tr>`;
+            if (items.length === 0) {
+                tbody.innerHTML = `
+                    <tr>
+                        <td colspan="2" class="py-4 text-center text-slate-500 font-medium">
+                            No order items recorded for this period.
+                        </td>
+                    </tr>
+                `;
             } else {
-                // Apply minimum quantity only if there are more than 5 items
                 let filteredItems = [...items];
 
+                // Apply minimum quantity only if there are more than 5 items
                 if (items.length > 5) {
-                    filteredItems = filteredItems.filter(entry => parseInt(entry.total_qty) >= 2);
+                    filteredItems = filteredItems.filter(
+                        entry => parseInt(entry.total_qty) >= 2
+                    );
                 }
 
-                // Sort items by quantity descending and take top 5
+                // Sort by quantity and display top 5
                 const sortedItems = filteredItems
-                    .sort((a, b) => parseInt(b.total_qty) - parseInt(a.total_qty))
+                    .sort((a, b) => b.total_qty - a.total_qty)
                     .slice(0, 5);
+
                 sortedItems.forEach(entry => {
                     const qty = parseInt(entry.total_qty);
                     totalQty += qty;
+
                     const tr = document.createElement('tr');
                     tr.className = "hover:bg-[#dcd8d8]/55 transition";
+
                     tr.innerHTML = `
                         <td class="py-3 px-3 flex items-center gap-2">
                             <div class="w-2 h-2 rounded-full bg-purple-600"></div>
@@ -334,6 +436,7 @@
                             ${qty}
                         </td>
                     `;
+
                     tbody.appendChild(tr);
                 });
             }
@@ -341,8 +444,50 @@
             document.getElementById('selected-date-total').textContent = totalQty;
         }
 
+
+        function selectDate(dateKey, items) {
+            selectedDateKey = dateKey;
+
+            document.getElementById('selected-date-title').textContent = dateKey;
+
+            renderTopItems();
+        }
+
         // Initialize calendar on load
-        document.addEventListener('DOMContentLoaded', renderCalendar);
+        
+        document.querySelectorAll('.top-period-btn').forEach(btn => {
+            btn.addEventListener('click', function() {
+
+                selectedTopPeriod = this.dataset.topPeriod;
+
+                // Update active button appearance
+                document.querySelectorAll('.top-period-btn').forEach(button => {
+                    button.classList.remove(
+                        'bg-purple-200',
+                        'text-purple-900'
+                    );
+
+                    button.classList.add(
+                        'bg-purple-100',
+                        'text-purple-800'
+                    );
+                });
+
+                this.classList.remove(
+                    'bg-purple-100',
+                    'text-purple-800'
+                );
+
+                this.classList.add(
+                    'bg-purple-200',
+                    'text-purple-900'
+                );
+
+                // Refresh rankings using the currently selected date
+                renderTopItems();
+            });
+        });
+
     </script>
 </body>
 </html>
